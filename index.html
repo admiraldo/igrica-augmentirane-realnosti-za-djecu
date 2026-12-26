@@ -64,7 +64,7 @@ h1,h2,.big{font-family:"Baloo 2",sans-serif;font-weight:800;line-height:1.05;mar
 #score{font-size:64px;color:var(--red)}
 #note{position:fixed;left:50%;top:86px;transform:translateX(-50%);width:min(420px,calc(100% - 32px));background:var(--ink);color:#fff;border-radius:18px;padding:10px 16px;font-size:16px;text-align:center}
 </style></head><body>
-<video id="v" playsinline muted hidden></video><canvas id="gl" aria-label="Dinosauri u prostoru"></canvas>
+<video id="v" playsinline muted autoplay hidden></video><canvas id="gl" aria-label="Dinosauri u prostoru"></canvas>
 <main id="home">
  <header><h1>Dino lov</h1><p>Dinosauri su se sakrili u tvojoj sobi!</p></header>
  <div id="games">
@@ -78,7 +78,7 @@ h1,h2,.big{font-family:"Baloo 2",sans-serif;font-weight:800;line-height:1.05;mar
  </div>
 </main>
 <div id="hud" hidden><div id="fr" hidden></div>
- <div id="top"><button class="rb" id="bh" aria-label="Izlaz na početak"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M6 9v11h12V9"/></svg></button><div id="mid"></div><button class="rb" id="bm" aria-label="Zvuk"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="wv" d="M17 8q3 4 0 8"/></svg></button></div>
+ <div id="top"><button class="rb" id="bh" aria-label="Izlaz na početak"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M6 9v11h12V9"/></svg></button><div id="mid"></div><button class="rb" id="bc" aria-label="Uključi kameru" hidden><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="3.6"/></svg></button><button class="rb" id="bm" aria-label="Zvuk"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="wv" d="M17 8q3 4 0 8"/></svg></button></div>
  <div id="say" class="big" aria-live="polite"></div>
  <div class="arr" id="aL" hidden><svg viewBox="0 0 24 24"><path d="M20 12H4M11 5l-7 7 7 7"/></svg></div>
  <div class="arr" id="aR" hidden><svg viewBox="0 0 24 24"><path d="M20 12H4M11 5l-7 7 7 7"/></svg></div>
@@ -86,6 +86,7 @@ h1,h2,.big{font-family:"Baloo 2",sans-serif;font-weight:800;line-height:1.05;mar
  <div id="goal" hidden><img alt="" id="gi"><b id="gt"></b></div>
 </div>
 <div id="note" role="status" hidden></div>
+<div class="ov" id="ask" role="dialog" aria-labelledby="at" hidden><div class="pn"><h2 id="at"></h2><p id="ax"></p><div class="row"><button class="bt" id="a1">Pokušaj opet</button><button class="bt s" id="a2">Igraj bez kamere</button></div></div></div>
 <div class="ov" id="end" hidden><div class="pn"><h2 id="et"></h2><div id="score" class="big"></div><p id="ep"></p><div class="row"><button class="bt" id="again">Opet!</button><button class="bt s" id="eh">Druge igre</button></div></div></div>
 <div class="ov" id="info" hidden><div class="pn"><h2>Za roditelje</h2><ul>
 <li>Igru otvorite u pregledniku telefona ili tableta (Safari ili Chrome). U aplikaciji Claude kamera ne radi.</li>
@@ -97,6 +98,7 @@ h1,h2,.big{font-family:"Baloo 2",sans-serif;font-weight:800;line-height:1.05;mar
 <li><b>Dino orkestar:</b> dinosauri otpjevaju niz koji je svaki put dulji, a dijete ga ponovi. Tri srca, osam krugova.</li>
 <li><b>Pleši pa kip!:</b> naslonite uređaj i odmaknite se dva koraka. Zeleni okvir znači ples, a crveni da se nitko ne miče.</li>
 <li>Oslobodite prostor, bez stepenica i oštrih rubova, i budite uz djecu dok igraju.</li>
+<li>Ako kamera ne krene, igra će napisati razlog i ponuditi novi pokušaj. Kameru možete uključiti i kasnije, gumbom s fotoaparatom.</li>
 <li>Bez kamere igra i dalje radi: pogled se okreće povlačenjem prsta.</li></ul><div class="row"><button class="bt" id="ic">Idemo!</button></div></div></div>
 <script>
 // plain old JavaScript on purpose: it must run even where the game cannot
@@ -1213,6 +1215,7 @@ document.getElementById('games').addEventListener('click',dinoFail);
     speak2(t);
   }, goHome2 = function() {
     run++;
+    askOff();
     stopCam2();
     try {
       speechSynthesis.cancel();
@@ -1570,25 +1573,53 @@ document.getElementById('games').addEventListener('click',dinoFail);
     }
   })();
   const vid = $("v");
+  vid.addEventListener("playing", () => {
+    if (stream) world.visible = false;
+  });
+  // resolves to "" once the camera runs, else to the name of the error
   async function startCam(face3, my) {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: face3 }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-      if (my !== run) {
-        s.getTracks().forEach((t) => t.stop());
-        return false;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return "NoApi";
+    const tries = [{ facingMode: { ideal: face3 }, width: { ideal: 1280 }, height: { ideal: 720 } }, { facingMode: face3 }, true];
+    let err = "";
+    for (let i = 0; i < tries.length; i++) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ video: tries[i], audio: false });
+        if (my !== run) {
+          s.getTracks().forEach((t) => t.stop());
+          return "Stopped";
+        }
+        stream = s;
+        vid.srcObject = s;
+        vid.className = face3 == "user" ? "mir" : "";
+        // shown before play(): some phones never start a hidden video
+        vid.hidden = false;
+        playVid();
+        return "";
+      } catch (e) {
+        err = e && e.name || "Error";
+        if (my !== run || /NotAllowed|Security|NotFound/.test(err)) return err;
+        // another camera or app may still be letting go of the device
+        await new Promise((r) => setTimeout(r, 600));
       }
-      stream = s;
-      vid.srcObject = s;
-      vid.className = face3 == "user" ? "mir" : "";
-      await vid.play().catch(() => {
-      });
-      vid.hidden = false;
-      world.visible = false;
-      return true;
-    } catch (e) {
-      return false;
     }
+    return err;
   }
+  function playVid() {
+    const p = vid.play();
+    if (p && p.catch) p.catch(() => {
+    });
+  }
+  addEventListener("pointerdown", () => {
+    if (stream && vid.paused) playVid();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !stream) return;
+    if (stream.getTracks().every((t) => t.readyState == "ended")) {
+      const face3 = vid.className ? "user" : "environment";
+      stream = null;
+      startCam(face3, run);
+    } else playVid();
+  });
   const dev = { on: false, q: new T.Quaternion() };
   let yaw = 0, pitch = 0, aim = false;
   const q1 = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), eu = new T.Euler(), zz = V(0, 0, 1), tq = new T.Quaternion(), yq = new T.Quaternion(), UP = V(0, 1, 0);
@@ -1674,26 +1705,31 @@ document.getElementById('games').addEventListener('click',dinoFail);
   };
   const NUM = ["nula", "jedan", "dva", "tri", "četiri", "pet"], HT = [1.72, 1.35, 1.6, 2.15, 1.15, 2.2];
   let last = 1;
-  const wait = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
   const front = (k) => k == 3 || k == 6;
-  async function start(k) {
-    var _a;
-    au();
-    last = k;
-    const my = ++run;
-    let mp = null;
-    try {
-      if (!front(k) && ((_a = window.DeviceOrientationEvent) == null ? void 0 : _a.requestPermission)) mp = DeviceOrientationEvent.requestPermission().catch(() => 0);
-    } catch (e) {
+  let noCam = false, askT;
+  function ask(title, text, retry) {
+    clearTimeout(askT);
+    $("at").textContent = title;
+    $("ax").textContent = text;
+    $("a1").hidden = !retry;
+    $("ask").hidden = false;
+  }
+  function askOff() {
+    clearTimeout(askT);
+    $("ask").hidden = true;
+  }
+  function why(err) {
+    const st = pst.camera, code = " (" + err + ")";
+    if (err == "NoApi") return "Ovaj preglednik ili prozor ne podržava kameru. Kopiraj link i otvori ga u Safariju ili Chromeu.";
+    if (err == "NotFoundError") return "Na ovom uređaju nije pronađena kamera." + code;
+    if (/NotAllowed|Security/.test(err)) {
+      if (st == "unavailable") return "Claude na ovom mjestu ne propušta kameru. Kopiraj link i otvori ga u Safariju ili Chromeu, ne u aplikaciji." + code;
+      if (st == "denied") return "Kamera je ranije odbijena za ovu igru. U izborniku stranice u Claudeu otvori dozvole (Permissions) i dopusti kameru." + code;
+      return "Kamera je blokirana. U pregledniku otvori dozvole pokraj adrese, dopusti kameru i pokušaj opet." + code;
     }
-    $("home").hidden = true;
-    $("end").hidden = true;
-    $("hud").hidden = false;
-    stopCam2();
-    clear2();
-    game = null;
-    $("mid").textContent = "…";
-    say2("Dino-kamera se pali…", 0, false);
+    return "Kameru možda koristi druga aplikacija. Zatvori je i pokušaj opet." + code;
+  }
+  async function getCam(k, my, motion) {
     if (perms && !/^(granted|unavailable|denied)$/.test(pst.camera)) {
       let asked;
       try {
@@ -1703,27 +1739,73 @@ document.getElementById('games').addEventListener('click',dinoFail);
         asked = 1;
       }
       if (!asked) try {
-        await wait(perms.request(["camera", "motion"]), 15e3);
+        await perms.request(["camera", "motion"]);
       } catch (e) {
       }
     }
-    if (my !== run) return;
-    await wait(mp, 6e3);
-    if (my !== run) return;
-    const ok = await wait(startCam(front(k) ? "user" : "environment", my), 7e3);
-    if (my !== run) return;
+    if (my !== run) return "Stopped";
+    await motion;
+    if (my !== run) return "Stopped";
+    const err = await startCam(front(k) ? "user" : "environment", my);
+    if (err && perms) try {
+      pst.camera = await Promise.race([perms.state("camera"), new Promise((r) => setTimeout(r, 1500, pst.camera))]);
+    } catch (e) {
+    }
+    return err;
+  }
+  async function start(k) {
+    au();
+    last = k;
+    const my = ++run;
+    // iPhone gives motion access only when asked inside the tap itself
+    let motion = null;
+    try {
+      if (!front(k) && window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) motion = DeviceOrientationEvent.requestPermission().catch(() => 0);
+    } catch (e) {
+    }
+    $("home").hidden = true;
+    $("end").hidden = true;
+    $("note").hidden = true;
+    $("hud").hidden = false;
+    $("bc").hidden = true;
+    askOff();
+    stopCam2();
+    clear2();
+    game = null;
+    $("mid").textContent = "…";
+    if (!noCam) {
+      say2("Dino-kamera se pali…", 0, false);
+      // no time limit: the browser's question may stay open as long as the person needs
+      askT = setTimeout(() => ask("Dopusti kameru", "Kad preglednik pita, odaberi Dopusti. Ako se stranica ponovo učita, još jednom dodirni igru.", false), 1200);
+      const err = await getCam(k, my, motion);
+      if (my !== run) return;
+      if (err) {
+        clear2();
+        ask("Kamera se nije upalila", why(err), true);
+        return;
+      }
+    }
+    askOff();
     clear2();
     cam.position.set(0, 1.1, 0);
     aim = !front(k);
     yaw = pitch = 0;
     if (aim) recenter2();
     cam.updateMatrixWorld();
+    $("bc").hidden = !noCam;
     game = [, findGame2, meteorGame2, eggGame2, feedGame2, songGame2, statueGame2][k]();
-    if (!ok) note2(front(k) ? "Kamera ovdje nije dostupna, pa igrajte dodirom prsta. Za kameru otvorite link u Safariju ili Chromeu." : "Kamera ovdje nije dostupna, pa igrate u dolini dinosaura. Povucite prstom za okretanje. Za kameru otvorite link u Safariju ili Chromeu.");
-    else if (aim) setTimeout(() => {
-      if (my === run && !dev.on) note2("Senzor pokreta nije dostupan. Povucite prstom za okretanje.");
+    if (aim) setTimeout(() => {
+      if (my === run && !dev.on) note2("Povuci prstom za okretanje.");
     }, 1500);
   }
+  $("a1").onclick = $("bc").onclick = () => {
+    noCam = false;
+    start(last);
+  };
+  $("a2").onclick = () => {
+    noCam = true;
+    start(last);
+  };
   for (const k of [1, 2, 3, 4, 5, 6]) $("g" + k).onclick = () => start(k);
   $("again").onclick = () => start(last);
   $("eh").onclick = $("bh").onclick = goHome2;
